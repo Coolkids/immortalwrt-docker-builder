@@ -1,0 +1,119 @@
+name: ImmortalWrt Docker Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_repo:
+        description: ImmortalWrt source repository
+        required: true
+        default: Coolkids/immortalwrt
+        type: string
+      source_ref:
+        description: Branch, tag, or commit to build
+        required: true
+        default: master
+        type: string
+      config_file:
+        description: Config file path in this builder repository
+        required: true
+        default: configs/full_glibc_config
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: immortalwrt-${{ inputs.source_repo }}-${{ inputs.source_ref }}-${{ inputs.config_file }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@master
+        with:
+          swap-size-mb: 1024
+          temp-reserve-mb: 100
+          root-reserve-mb: 1024
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: "false"
+          android: "true"
+          dotnet: "true"
+          haskell: "true"
+          large-packages: "true"
+          docker-images: "false"
+          swap-storage: "true"
+      
+      - name: Checkout builder
+        uses: actions/checkout@v6
+        with:
+          path: builder
+
+      - name: Checkout ImmortalWrt source
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.source_repo }}
+          ref: ${{ inputs.source_ref }}
+          path: immortalwrt
+          fetch-depth: 0
+          # For a private source repository, create a PAT secret and uncomment:
+          # token: ${{ secrets.SOURCE_REPO_TOKEN }}
+
+      - name: Validate config
+        working-directory: builder
+        run: |
+          test -f "${{ inputs.config_file }}" || {
+            echo "::error::Config file not found: ${{ inputs.config_file }}"
+            exit 1
+          }
+          test -f ../immortalwrt/tool.sh || {
+            echo "::error::tool.sh not found in source repository"
+            exit 1
+          }
+
+      - name: Build Docker image
+        run: |
+          sudo docker build \
+            -t immortalwrt-builder:ubuntu26.10 \
+            -f builder/Dockerfile \
+            builder
+
+      - name: Restore APK signing key
+        run: |
+          mkdir -p keys          
+          echo "${{ secrets.apk_signing_key }}" > \
+            keys/private-key.pem
+          echo "${{ secrets.apk_signing_pubkey }}" > \
+            keys/public-key.pem
+
+      - name: Build firmware
+        run: |
+          sudo docker run --rm \
+            --name immortalwrt-build \
+            --cpus="$(nproc)" \
+            --shm-size=2g \
+            -e TZ=Asia/Shanghai \
+            -e BUILD_JOBS="$(nproc)" \
+            -e BUILD_CONFIG="/builder/${{ inputs.config_file }}" \
+            -e LOCAL_UID=$(id -u) \
+            -e LOCAL_GID=$(id -g) \
+            -v "${{ github.workspace }}/immortalwrt:/workspace" \
+            -v "${{ github.workspace }}/builder:/builder:ro" \
+            -w /workspace \
+            immortalwrt-builder:ubuntu26.10
+
+      - name: Upload firmware
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: immortalwrt-${{ inputs.source_ref }}-${{ github.run_number }}
+          path: |
+            immortalwrt/bin/targets/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 14

@@ -1,0 +1,6 @@
+.git
+work
+*.log
+*.tar
+*.tar.gz
+*.zip
