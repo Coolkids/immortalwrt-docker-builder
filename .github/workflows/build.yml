@@ -50,12 +50,12 @@ jobs:
           swap-storage: "true"
       
       - name: Checkout builder
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           path: builder
 
       - name: Checkout ImmortalWrt source
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: ${{ inputs.source_repo }}
           ref: ${{ inputs.source_ref }}
