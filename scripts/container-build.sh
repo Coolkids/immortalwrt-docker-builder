@@ -44,7 +44,7 @@ fi
 echo "=========================================="
 
 # Keep the user's existing build interface unchanged.
-exec gosu builder ./tool.sh docker-build "${CONFIG}"
+exec gosu builder ./tool.sh build "${CONFIG}" --docker --ccache
 
 echo "=========================================="
 echo " Build command completed"
