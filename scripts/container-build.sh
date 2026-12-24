@@ -19,6 +19,13 @@ else
     echo "/workspace ownership is correct, skipping chown."
 fi
 
+if [[ "$(stat -c '%u:%g' /workspace/.ccache)" != "$USER_ID:$GROUP_ID" ]]; then
+    echo "Fixing ownership of /workspace..."
+    chown -R "$USER_ID:$GROUP_ID" /workspace/.ccache
+else
+    echo "/workspace/.ccache ownership is correct, skipping chown."
+fi
+
 if [[ ! -f ./tool.sh ]]; then
     echo "ERROR: /workspace/tool.sh not found" >&2
     exit 1
