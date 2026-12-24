@@ -6,6 +6,7 @@ IMAGE="${BUILDER_IMAGE:-immortalwrt-builder:ubuntu26.10}"
 SOURCE_REPO="${SOURCE_REPO:-https://github.com/Coolkids/immortalwrt.git}"
 SOURCE_REF="${SOURCE_REF:-master}"
 SOURCE_DIR="${SOURCE_DIR:-${ROOT_DIR}/work/immortalwrt}"
+CCACHE_DIR="${CCACHE_DIR:-${ROOT_DIR}/ccache}"
 CONFIG_FILE="${CONFIG_FILE:-}"
 PULL_IMAGE="${PULL_IMAGE:-0}"
 
@@ -45,6 +46,7 @@ if [[ ! -f "${ROOT_DIR}/${CONFIG_FILE}" ]]; then
 fi
 
 mkdir -p "$(dirname -- "${SOURCE_DIR}")"
+mkdir -p "$(dirname -- "${CCACHE_DIR}")"
 
 if [[ ! -d "${SOURCE_DIR}/.git" ]]; then
     if [[ -e "${SOURCE_DIR}" && -n "$(find "${SOURCE_DIR}" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
@@ -76,6 +78,7 @@ fi
 CONFIG_IN_CONTAINER="/builder/${CONFIG_FILE}"
 
 echo "Source: ${SOURCE_DIR}"
+echo "ccache: ${CCACHE_DIR}"
 echo "Config: ${CONFIG_IN_CONTAINER}"
 echo "Image:  ${IMAGE}"
 
@@ -90,6 +93,7 @@ sudo docker run --rm \
     -e LOCAL_UID=$(id -u) \
     -e LOCAL_GID=$(id -g) \
     -v "${SOURCE_DIR}:/workspace" \
+    -v "${CCACHE_DIR}:/workspace/.ccache" \
     -v "${ROOT_DIR}:/builder:ro" \
     -w /workspace \
     "${IMAGE}"

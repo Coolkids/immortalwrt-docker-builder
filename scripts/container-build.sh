@@ -11,7 +11,13 @@ GROUP_ID=${LOCAL_GID:-1000}
 
 getent group $GROUP_ID >/dev/null || groupadd -o -g $GROUP_ID builder
 id -u builder >/dev/null 2>&1 || useradd -o -u $USER_ID -g $GROUP_ID -m -s /bin/bash builder
-chown -R $USER_ID:$GROUP_ID /workspace
+
+if [[ "$(stat -c '%u:%g' /workspace)" != "$USER_ID:$GROUP_ID" ]]; then
+    echo "Fixing ownership of /workspace..."
+    chown -R "$USER_ID:$GROUP_ID" /workspace
+else
+    echo "/workspace ownership is correct, skipping chown."
+fi
 
 if [[ ! -f ./tool.sh ]]; then
     echo "ERROR: /workspace/tool.sh not found" >&2
