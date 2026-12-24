@@ -63,6 +63,14 @@ jobs:
           fetch-depth: 0
           # For a private source repository, create a PAT secret and uncomment:
           # token: ${{ secrets.SOURCE_REPO_TOKEN }}
+          
+      - name: Restore ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: ccache
+          key: openwrt-dockerbuilder-glibc-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            openwrt-dockerbuilder-glibc-${{ runner.os }}-
 
       - name: Validate config
         working-directory: builder
@@ -103,10 +111,17 @@ jobs:
             -e LOCAL_UID=$(id -u) \
             -e LOCAL_GID=$(id -g) \
             -v "${{ github.workspace }}/immortalwrt:/workspace" \
+            -v "${{ github.workspace }}/ccache:/workspace/.ccache" \
             -v "${{ github.workspace }}/builder:/builder:ro" \
             -w /workspace \
             immortalwrt-builder:ubuntu26.10
 
+      - name: Save ccache
+        uses: actions/cache/save@v6
+        with:
+          path: ccache
+          key: openwrt-dockerbuilder-glibc-${{ runner.os }}-${{ github.run_id }}
+          
       - name: Upload firmware
         if: always()
         uses: actions/upload-artifact@v7
