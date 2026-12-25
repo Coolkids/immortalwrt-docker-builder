@@ -84,20 +84,36 @@ jobs:
             exit 1
           }
 
+      - name: Restore APK signing keys
+        working-directory: builder
+        env:
+          APK_SIGNING_KEY: ${{ secrets.apk_signing_key }}
+          APK_SIGNING_PUBKEY: ${{ secrets.apk_signing_pubkey }}
+        run: |
+          umask 077
+          if [[ -z "$APK_SIGNING_KEY" || -z "$APK_SIGNING_PUBKEY" ]]; then
+            echo "::error::APK signing key secrets are missing or empty"
+            exit 1
+          fi
+          mkdir -p keys
+          printf '%s\n' "$APK_SIGNING_KEY" > keys/private-key.pem
+          printf '%s\n' "$APK_SIGNING_PUBKEY" > keys/public-key.pem
+
+          # Validate the PEM pair before starting the build.
+          derived_pub="$(openssl pkey -in keys/private-key.pem -passin pass: -pubout)"
+          configured_pub="$(openssl pkey -pubin -in keys/public-key.pem -pubout)"
+          if [[ -z "$derived_pub" || "$derived_pub" != "$configured_pub" ]]; then
+            echo "::error::APK signing private and public keys do not match"
+            exit 1
+          fi
+          echo "APK signing key pair validated"
+
       - name: Build Docker image
         run: |
           sudo docker build \
             -t immortalwrt-builder:ubuntu26.10 \
             -f builder/Dockerfile \
             builder
-
-      - name: Restore APK signing key
-        run: |
-          mkdir -p keys          
-          echo "${{ secrets.apk_signing_key }}" > \
-            keys/private-key.pem
-          echo "${{ secrets.apk_signing_pubkey }}" > \
-            keys/public-key.pem
 
       - name: Build firmware
         run: |
@@ -110,6 +126,7 @@ jobs:
             -e BUILD_CONFIG="/builder/${{ inputs.config_file }}" \
             -e LOCAL_UID=$(id -u) \
             -e LOCAL_GID=$(id -g) \
+            -e REQUIRE_APK_SIGNING_KEYS=1 \
             -v "${{ github.workspace }}/immortalwrt:/workspace" \
             -v "${{ github.workspace }}/ccache:/workspace/.ccache" \
             -v "${{ github.workspace }}/builder:/builder:ro" \

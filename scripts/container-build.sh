@@ -49,10 +49,20 @@ echo "Jobs:   ${JOBS}"
 echo "Config: ${CONFIG}"
 echo "UID: ${USER_ID}"
 echo "GID: ${GROUP_ID}"
-if [ -d "/builder/keys" ]; then
-    echo "Keys: `ls -1 /builder/keys/*.pem | xargs -n 1 basename`"
-    cp /builder/keys/*.pem /workspace
-    chown -R $USER_ID:$GROUP_ID /workspace/*.pem
+# CI requires its configured signing key pair. Local builds may omit keys,
+# but a partially configured pair must never be silently accepted.
+KEY_DIR=/builder/keys
+if [[ -e "$KEY_DIR/private-key.pem" || -e "$KEY_DIR/public-key.pem" || "${REQUIRE_APK_SIGNING_KEYS:-0}" == "1" ]]; then
+    if [[ ! -s "$KEY_DIR/private-key.pem" || ! -s "$KEY_DIR/public-key.pem" ]]; then
+        echo "ERROR: missing or empty APK signing key pair in $KEY_DIR" >&2
+        exit 1
+    fi
+
+    install -o "$USER_ID" -g "$GROUP_ID" -m 0600 "$KEY_DIR/private-key.pem" /workspace/private-key.pem
+    install -o "$USER_ID" -g "$GROUP_ID" -m 0644 "$KEY_DIR/public-key.pem" /workspace/public-key.pem
+    gosu builder test -r /workspace/private-key.pem
+    gosu builder test -r /workspace/public-key.pem
+    echo "APK signing key pair installed"
 fi
 echo "=========================================="
 
