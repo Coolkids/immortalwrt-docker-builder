@@ -18,6 +18,10 @@ on:
         required: true
         default: configs/full_glibc_config
         type: string
+      publish_packages:
+        description: Publish the canonical x86_64 glibc APK feeds to GitHub Pages
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -30,6 +34,8 @@ jobs:
   build:
     runs-on: ubuntu-26.04
     timeout-minutes: 360
+    outputs:
+      pages_ready: ${{ steps.apk_pages.outputs.ready }}
 
     steps:
       - name: Maximize build space
@@ -74,9 +80,11 @@ jobs:
 
       - name: Validate config
         working-directory: builder
+        env:
+          CONFIG_FILE: ${{ inputs.config_file }}
         run: |
-          test -f "${{ inputs.config_file }}" || {
-            echo "::error::Config file not found: ${{ inputs.config_file }}"
+          test -f "$CONFIG_FILE" || {
+            echo "::error::Config file not found: $CONFIG_FILE"
             exit 1
           }
           test -f ../immortalwrt/tool.sh || {
@@ -116,6 +124,8 @@ jobs:
             builder
 
       - name: Build firmware
+        env:
+          CONFIG_FILE: ${{ inputs.config_file }}
         run: |
           sudo docker run --rm \
             --name immortalwrt-build \
@@ -123,7 +133,7 @@ jobs:
             --shm-size=2g \
             -e TZ=Asia/Shanghai \
             -e BUILD_JOBS="$(nproc)" \
-            -e BUILD_CONFIG="/builder/${{ inputs.config_file }}" \
+            -e BUILD_CONFIG="/builder/$CONFIG_FILE" \
             -e LOCAL_UID=$(id -u) \
             -e LOCAL_GID=$(id -g) \
             -e REQUIRE_APK_SIGNING_KEYS=1 \
@@ -149,3 +159,59 @@ jobs:
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14
+
+      # Only the canonical glibc build can replace the public feed. Other
+      # source/config/branch combinations still produce firmware artifacts.
+      - name: Prepare signed APK Pages site
+        id: apk_pages
+        if: >-
+          ${{ success() && inputs.publish_packages &&
+              github.ref == 'refs/heads/main' &&
+              inputs.source_repo == 'Coolkids/immortalwrt' &&
+              inputs.source_ref == 'master' &&
+              inputs.config_file == 'configs/full_glibc_config' }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/pages"
+          SOURCE_COMMIT="$(git -C immortalwrt rev-parse HEAD)"
+          sudo docker run --rm --network none \
+            --user "$(id -u):$(id -g)" \
+            --entrypoint python3 \
+            -v "$GITHUB_WORKSPACE/immortalwrt:/workspace:ro" \
+            -v "$GITHUB_WORKSPACE/builder/scripts/prepare-apk-pages.py:/prepare-apk-pages.py:ro" \
+            -v "$GITHUB_WORKSPACE/builder/keys/public-key.pem:/public-key.pem:ro" \
+            -v "$GITHUB_WORKSPACE/pages:/pages" \
+            immortalwrt-builder:ubuntu26.10 \
+            /prepare-apk-pages.py \
+            --source /workspace --output /pages --public-key /public-key.pem \
+            --site-url "https://coolkids.github.io/immortalwrt-docker-builder" \
+            --source-commit "$SOURCE_COMMIT" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK Pages artifact
+        if: ${{ steps.apk_pages.outputs.ready == 'true' }}
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: pages
+
+  deploy-packages:
+    needs: build
+    if: ${{ needs.build.outputs.pages_ready == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Deploy APK package feeds
+        id: deployment
+        uses: actions/deploy-pages@v5

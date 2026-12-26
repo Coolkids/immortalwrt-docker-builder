@@ -2,3 +2,5 @@
 /work
 /keys
 /ccache
+/pages/
+__pycache__/
