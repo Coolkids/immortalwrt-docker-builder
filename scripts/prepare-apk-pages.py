@@ -13,6 +13,8 @@ import tempfile
 # GitHub Pages limits deployed sites to 1 GB.
 MAX_SITE_BYTES = 1_000_000_000
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*")
+# OpenWrt uses ~ in git-snapshot versions (date~commit).
+SAFE_APK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+~-]*\.apk")
 
 
 def require(condition, message):
@@ -66,7 +68,7 @@ def prepare(source, output, public_key, site_url, source_commit, run_url):
             require(regular(index) and index.stat().st_size > 0,
                     f"Missing signed packages.adb in {feed.name}")
             for path in files:
-                require(regular(path) and path.stat().st_size > 0 and SAFE_NAME.fullmatch(path.name),
+                require(regular(path) and path.stat().st_size > 0 and SAFE_APK_NAME.fullmatch(path.name),
                         f"Invalid APK: {path}")
             # Use only our configured public key, not the system keyring, and
             # never --allow-untrusted. Verify the signed index and every APK.

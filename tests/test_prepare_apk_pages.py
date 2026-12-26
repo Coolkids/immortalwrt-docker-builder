@@ -90,6 +90,35 @@ class PublicationTests(unittest.TestCase):
             subprocess.run([APK_BIN, "--keys-dir", str(self.keys), "verify", str(path)],
                            check=True, capture_output=True)
 
+    def test_signed_git_snapshot_version(self):
+        feed = self.feeds / "base"
+        pkg = feed / "firewall4-2026.11.08~3722eadc-r1.apk"
+        subprocess.run([APK_BIN, "--keys-dir", str(self.keys), "--sign", str(self.private),
+                        "mkpkg", "--info", "name:firewall4",
+                        "--info", "version:2026.11.08~3722eadc-r1",
+                        "--info", "arch:x86_64", "--output", str(pkg)],
+                       check=True, capture_output=True)
+        subprocess.run([APK_BIN, "--keys-dir", str(self.keys), "--sign", str(self.private),
+                        "mkndx", "--output", str(feed / "packages.adb"),
+                        *map(str, sorted(feed.glob("*.apk")))],
+                       check=True, capture_output=True)
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        published = self.output / "packages/x86_64/base" / pkg.name
+        self.assertEqual(published.read_bytes(), pkg.read_bytes())
+        for path in (published, published.parent / "packages.adb"):
+            subprocess.run([APK_BIN, "--keys-dir", str(self.keys), "verify", str(path)],
+                           check=True, capture_output=True)
+
+    def test_tilde_in_feed_directory_refused(self):
+        (self.feeds / "luci").rename(self.feeds / "luci~unsafe")
+        self.assert_rejected()
+
+    def test_unsafe_apk_filename_refused(self):
+        pkg = self.feeds / "luci/test-luci-1.0-r1.apk"
+        pkg.rename(pkg.with_name("test-luci-1.0%2fr1.apk"))
+        self.assert_rejected()
+
     def test_musl_refused(self):
         (self.source / ".config").write_text(CONFIG.replace('CONFIG_LIBC="glibc"', 'CONFIG_LIBC="musl"'))
         self.assert_rejected()
